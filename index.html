@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Training Calendar Planner</title>
+<style>
+:root{--bg:#fff;--fg:#1c1c1c;--mut:#666;--line:#999;--card:#f6f6f6;--red:#c00000;--yel:#ffff00;--acc:#1f4e78;--inp:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#181818;--fg:#eee;--mut:#aaa;--line:#666;--card:#242424;--acc:#7fb3e6;--inp:#2b2b2b;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0 auto;background:var(--bg);color:var(--fg);font:14px/1.4 "Segoe UI",Arial,sans-serif;padding:14px;max-width:1150px}
+h1{font-size:20px;margin:0 0 2px;color:var(--acc)}p.s{margin:0 0 10px;color:var(--mut);font-size:12px}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+button,input,select,textarea,.btn{font:inherit;color:var(--fg);background:var(--inp);border:1px solid var(--line);border-radius:6px;padding:6px 9px;text-decoration:none;cursor:pointer;display:inline-block}
+.p{background:var(--acc);color:var(--bg);border-color:var(--acc)}input[type=color]{padding:1px;width:42px;height:32px}input[type=checkbox]{width:auto}
+h2.m{margin:0 6px;font-size:18px;min-width:170px;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.grid>div{border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-height:96px;padding:3px 4px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;text-align:right;font-size:11px;line-height:1.25;overflow:hidden}
+.grid .h{min-height:0;justify-content:center;align-items:center;font-size:13px;padding:6px}
+.grid .c{cursor:pointer}.grid .c:hover{outline:2px solid var(--acc);outline-offset:-2px}
+.we{background:var(--red);color:#fff}.as{background:var(--yel)!important;color:#000!important}.out{opacity:.35}
+.off{background:repeating-linear-gradient(45deg,#bbb,#bbb 6px,#ddd 6px,#ddd 12px)!important;color:#333!important}
+.chip{display:inline-block;color:#fff;border-radius:3px;padding:0 4px;margin:1px 0;font-size:11px;border:1px solid #fff6}
+.d{font-size:12px;margin-top:2px}.today .d{text-decoration:underline;font-weight:700}
+.leg{font-size:12px;color:var(--mut);margin:8px 0 14px}.leg b{display:inline-block;width:12px;height:12px;vertical-align:-2px;border:1px solid var(--line);margin:0 3px 0 10px}
+details{background:var(--card);border-radius:8px;padding:10px 12px;margin-bottom:12px}summary{cursor:pointer;font-weight:600}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:10px;align-items:end}
+label{display:flex;flex-direction:column;font-size:11px;color:var(--mut);gap:2px}label.k{flex-direction:row;align-items:center;gap:6px;font-size:13px;color:var(--fg)}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:12px;min-width:620px}th,td{border:1px solid var(--line);padding:4px 6px;text-align:left}th{background:var(--card)}
+td button{padding:1px 7px;font-size:12px}.msg{color:var(--red);font-size:13px;min-height:18px;margin-bottom:6px}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:16px;width:min(440px,94vw)}dialog::backdrop{background:#0008}
+.qr{display:grid;grid-template-columns:1fr auto auto;gap:6px 12px;align-items:center;margin:8px 0}.qr span.n{font-size:13px}.qr small{color:var(--mut);display:block}
+body.ro .edit-only{display:none}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+@media print{:root{--bg:#fff;--fg:#1c1c1c;--mut:#666;--line:#999;--card:#f6f6f6;--inp:#fff;color-scheme:light}.noprint,dialog{display:none!important}body{padding:0}.grid>div{min-height:80px}}
+</style></head><body class="ro">
+<h1>Training Calendar Planner</h1>
+<p class="s noprint">BAAO Community College – <span id="hint"></span> <span id="auth"></span></p>
+<div class="msg noprint" id="msg"></div>
+
+<div class="bar noprint">
+  <button id="prev">◀</button><h2 class="m" id="title"></h2><button id="next">▶</button>
+  <button id="today">Today</button>
+  <input type="month" id="mpick">
+  <button onclick="window.print()">Print</button><button id="xcsv">Download CSV</button><button id="xxls">Download Excel (colored)</button>
+</div>
+
+<div class="grid" id="grid"></div>
+<div class="leg"><b class="we"></b>Sun/Sat<b class="as"></b>★ Assessment day<b class="off"></b>Not available &nbsp; Colored tags = qualifications training that day (several allowed)</div>
+
+<dialog id="dlg"><form id="df">
+ <h3 id="dt" style="margin:0 0 6px"></h3>
+ <label class="k"><input type="checkbox" id="doff"> Day not available (holiday / no training)</label>
+ <div id="dq"></div>
+ <label>Note (optional)<input id="dn" maxlength="120" placeholder="e.g. Holiday, Facility in use"></label>
+ <div class="bar" style="margin:12px 0 0"><button class="p">Save day</button><button type="button" id="dcancel">Cancel</button><button type="button" id="dclr" style="margin-left:auto">Clear day</button></div>
+</form></dialog>
+
+<dialog id="sdlg"><form id="sf"><h3 style="margin:0 0 8px">Sign in to edit</h3>
+ <label>Email<input type="email" id="se" required autocomplete="username"></label>
+ <label style="margin-top:8px">Password<input type="password" id="sp" required autocomplete="current-password"></label>
+ <div class="msg" id="smsg" style="margin-top:6px"></div>
+ <div class="bar" style="margin:6px 0 0"><button class="p">Sign in</button><button type="button" id="scancel">Cancel</button></div>
+</form></dialog>
+
+<details class="noprint edit-only" open><summary>Quick fill a range (skips days marked not available)</summary>
+<form class="f" id="ff">
+ <label>Qualification<select id="fc"></select></label>
+ <label>From<input type="date" id="ffrom" required></label><label>To<input type="date" id="fto" required></label>
+ <label>As<select id="ftype"><option value="t">Training</option><option value="a">Assessment</option></select></label>
+ <label>Action<select id="fmode"><option value="add">Add to these days</option><option value="remove">Remove from these days</option></select></label>
+ <div style="grid-column:1/-1;display:flex;gap:12px;flex-wrap:wrap" id="fdow"></div>
+ <button class="p">Apply</button></form>
+ <p class="s" style="margin-top:6px">Tip: fill a range first, then click individual days to remove them or mark the ones that are not available.</p></details>
+
+<details class="noprint" open><summary>Qualifications</summary>
+<div class="tw"><table><thead><tr><th>Tag</th><th>Code</th><th>Qualification</th><th>Trainer(s)</th><th>Training days</th><th>Assessment days</th><th>First – last</th><th class="edit-only"></th></tr></thead><tbody id="qb"></tbody></table></div>
+<form class="f edit-only" id="qf"><input type="hidden" id="qo">
+ <label>Code<input id="qc" required placeholder="e.g. COK201"></label><label>Qualification<input id="qn"></label>
+ <label>Trainer(s)<input id="qt"></label><label>Tag color<input type="color" id="qk" value="#2e75b6"></label>
+ <span style="display:flex;gap:6px"><button class="p" id="qs">Add qualification</button><button type="button" id="qnew">New</button></span></form></details>
+
+<details class="noprint edit-only"><summary>Reset</summary>
+<button id="clr" style="margin-top:8px">Clear the whole plan</button></details>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getFirestore,doc,onSnapshot,setDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {firebaseConfig} from "./firebase-config.js";
+
+const app=initializeApp(firebaseConfig),db=getFirestore(app),auth=getAuth(app),ref=doc(db,"planner","main");
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DN=['SUN','MON','TUE','WED','THU','FRI','SAT'];
+const defaults=()=>({quals:[
+ {code:'EVM307',name:'Events Management Services III',trainer:'Mary Grace Quiñones Amoroso',color:'#2e75b6'},
+ {code:'TPS215',name:'Tourism Promotion Services II',trainer:'Manny Owen San Agustin Valencia',color:'#7030a0'},
+ {code:'BPP209',name:'Bread and Pastry Production II',trainer:'Zsanelle D. De Guzman',color:'#b45f06'},
+ {code:'DRV204',name:'Driving II',trainer:'Rey Anthony Robosa Vibar; Alvin Bolante Ceriola',color:'#38761d'}],days:{}});
+let S=defaults(),user=null,loaded=false;
+const pad=n=>String(n).padStart(2,'0'),ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+let m=ymd(new Date()).slice(0,7);
+const msgT=(t,id='msg')=>{$(id).textContent=t;if(t)setTimeout(()=>{if($(id).textContent===t)$(id).textContent=''},5000)};
+
+// ---------- storage ----------
+function tidy(){for(const k of Object.keys(S.days)){const x=S.days[k];x.t=[...new Set(x.t||[])];x.a=[...new Set(x.a||[])];x.off=!!x.off;x.note=(x.note||'').trim();
+ if(!x.t.length&&!x.a.length&&!x.off&&!x.note)delete S.days[k]}
+ S.days=Object.fromEntries(Object.entries(S.days).sort(([a],[b])=>a<b?-1:1))}
+async function persist(){tidy();render();try{await setDoc(ref,{quals:S.quals,days:S.days})}catch(e){msgT('Could not save: '+(e.code==='permission-denied'?'sign in with the admin account first.':e.message))}}
+onSnapshot(ref,snap=>{loaded=true;if(snap.exists()){const d=snap.data();S={quals:d.quals||[],days:d.days||{}}}else{S=defaults();if(user)persist()}render()},e=>msgT('Cannot read data: '+e.message));
+
+// ---------- auth ----------
+onAuthStateChanged(auth,u=>{user=u;document.body.classList.toggle('ro',!u);
+ $('hint').textContent=u?'click any day to choose which qualifications are held that day.':'view only – sign in to edit.';
+ $('auth').innerHTML=u?`Signed in as ${esc(u.email)} · <a href="#" id="so">Sign out</a>`:`<a href="#" id="si">Sign in to edit</a>`;
+ if(u){$('so').onclick=e=>{e.preventDefault();signOut(auth)};if(loaded)setDoc(ref,{quals:S.quals,days:S.days},{merge:true}).catch(()=>{})}
+ else $('si').onclick=e=>{e.preventDefault();$('sdlg').showModal()};render()});
+$('sf').onsubmit=async e=>{e.preventDefault();try{await signInWithEmailAndPassword(auth,$('se').value,$('sp').value);$('sdlg').close();$('sp').value=''}catch(er){msgT('Sign-in failed. Check email and password.','smsg')}};
+$('scancel').onclick=()=>$('sdlg').close();
+
+// ---------- calendar ----------
+function render(){
+ const [y,mo]=m.split('-').map(Number),first=new Date(y,mo-1,1),today=ymd(new Date());
+ $('title').textContent=first.toLocaleDateString('en',{month:'long',year:'numeric'}).toUpperCase();$('mpick').value=m;
+ let h=DN.map((n,i)=>`<div class="h ${i%6?'':'we'}">${n}</div>`).join('');
+ const start=new Date(y,mo-1,1-first.getDay());
+ for(let i=0;i<42;i++){const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i),ds=ymd(d),inM=d.getMonth()==mo-1,dow=d.getDay();
+  if(i>=35&&!inM&&dow==0)break;
+  const x=inM?S.days[ds]:null;
+  const cls=[dow%6==0?'we':'',x&&x.a&&x.a.length?'as':'',x&&x.off?'off':'',inM?'c':'out',ds===today?'today':''].filter(Boolean).join(' ');
+  let t='';if(x){if(x.off)t+='<div><b>NOT AVAILABLE</b></div>';
+   for(const q of S.quals){const chip=`<span class="chip" style="background:${esc(q.color)}">${esc(q.code)}</span>`;
+    if((x.t||[]).includes(q.code))t+=`<div>${chip}</div>`;if((x.a||[]).includes(q.code))t+=`<div>★ ${chip}</div>`}
+   if(x.note)t+=`<div><i>${esc(x.note)}</i></div>`}
+  h+=`<div class="${cls}"${inM?` data-d="${ds}"`:''}>${t}<div class="d">${d.getDate()}</div></div>`}
+ $('grid').innerHTML=h;
+ $('grid').querySelectorAll('.c[data-d]').forEach(el=>el.onclick=()=>user?openDay(el.dataset.d):$('sdlg').showModal());
+ const st={};for(const [dt,x] of Object.entries(S.days))for(const k of ['t','a'])for(const c of x[k]||[]){const s=st[c]=st[c]||{};s[k]=(s[k]||0)+1;s.first=s.first&&s.first<dt?s.first:dt;s.last=s.last&&s.last>dt?s.last:dt}
+ const fd=(d,o)=>new Date(d+'T00:00:00').toLocaleDateString('en',o);
+ $('qb').innerHTML=S.quals.map((q,i)=>{const s=st[q.code]||{};return `<tr><td><span class="chip" style="background:${esc(q.color)}">&nbsp;&nbsp;</span></td><td>${esc(q.code)}</td><td>${esc(q.name)}</td><td>${esc(q.trainer)}</td><td>${s.t||0}</td><td>${s.a||0}</td><td>${s.first?fd(s.first,{month:'short',day:'numeric'})+' – '+fd(s.last,{month:'short',day:'numeric',year:'numeric'}):'—'}</td><td class="edit-only"><button type="button" data-e="${i}">Edit</button> <button type="button" data-x="${i}">✕</button></td></tr>`}).join('');
+ $('qb').querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>editQ(S.quals[b.dataset.e]));
+ $('qb').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{const q=S.quals[b.dataset.x];if(!confirm(`Delete ${q.code} and all its planned days?`))return;
+  S.quals.splice(b.dataset.x,1);for(const x of Object.values(S.days))for(const k of ['t','a'])x[k]=(x[k]||[]).filter(c=>c!==q.code);persist()});
+ const keep=$('fc').value;$('fc').innerHTML=S.quals.map(q=>`<option ${q.code===keep?'selected':''}>${esc(q.code)}</option>`).join('');
+}
+$('prev').onclick=()=>shift(-1);$('next').onclick=()=>shift(1);
+function shift(n){const [y,mo]=m.split('-').map(Number),d=new Date(y,mo-1+n,1);m=ymd(d).slice(0,7);render()}
+$('today').onclick=()=>{m=ymd(new Date()).slice(0,7);render()};
+$('mpick').onchange=e=>{if(/^\d{4}-\d{2}$/.test(e.target.value)){m=e.target.value;render()}};
+
+// ---------- day dialog ----------
+const dlg=$('dlg');let curDay='';
+function syncOff(){document.querySelectorAll('#dq input').forEach(i=>i.disabled=$('doff').checked)}
+$('doff').onchange=syncOff;
+function openDay(d){curDay=d;const x=S.days[d]||{t:[],a:[],off:false,note:''};
+ $('dt').textContent=new Date(d+'T00:00:00').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+ $('doff').checked=!!x.off;$('dn').value=x.note||'';
+ $('dq').innerHTML=S.quals.map(q=>`<div class="qr"><span class="n"><b style="color:${esc(q.color)}">■</b> <b>${esc(q.code)}</b><small>${esc(q.name)}</small></span>
+  <label class="k"><input type="checkbox" data-k="t" value="${esc(q.code)}" ${(x.t||[]).includes(q.code)?'checked':''}>Training</label>
+  <label class="k"><input type="checkbox" data-k="a" value="${esc(q.code)}" ${(x.a||[]).includes(q.code)?'checked':''}>★ Assess</label></div>`).join('')||'<p>No qualifications yet.</p>';
+ syncOff();dlg.showModal()}
+$('dcancel').onclick=()=>dlg.close();
+$('dclr').onclick=()=>{document.querySelectorAll('#dq input').forEach(i=>i.checked=false);$('doff').checked=false;$('dn').value='';syncOff()};
+$('df').onsubmit=e=>{e.preventDefault();const off=$('doff').checked,pick=k=>off?[]:[...document.querySelectorAll(`#dq input[data-k=${k}]:checked`)].map(i=>i.value);
+ S.days[curDay]={t:pick('t'),a:pick('a'),off,note:$('dn').value.trim().slice(0,120)};dlg.close();persist()};
+
+// ---------- quick fill ----------
+$('fdow').innerHTML=[[1,'Mon'],[2,'Tue'],[3,'Wed'],[4,'Thu'],[5,'Fri'],[6,'Sat'],[0,'Sun']].map(([v,n])=>`<label class="k"><input type="checkbox" value="${v}" ${v>=1&&v<=5?'checked':''}>${n}</label>`).join('');
+$('ff').onsubmit=e=>{e.preventDefault();
+ const c=$('fc').value,f=$('ffrom').value,t=$('fto').value,dow=[...document.querySelectorAll('#fdow input:checked')].map(i=>+i.value),key=$('ftype').value,rem=$('fmode').value==='remove';
+ if(!f||!t||t<f||!S.quals.some(q=>q.code===c)||!dow.length){msgT('Choose a qualification, a valid date range and at least one weekday.');return}
+ let n=0,skip=0;const d=new Date(f+'T00:00:00'),end=new Date(t+'T00:00:00');
+ for(let i=0;d<=end&&i<400;i++,d.setDate(d.getDate()+1)){if(!dow.includes(d.getDay()))continue;
+  const k=ymd(d),x=S.days[k]=S.days[k]||{t:[],a:[],off:false,note:''};
+  if(rem){x[key]=(x[key]||[]).filter(v=>v!==c);n++}else if(x.off)skip++;else{x[key]=[...(x[key]||[]),c];n++}}
+ msgT(rem?`Cleared ${n} day(s).`:`Added ${n} day(s)`+(skip?`, skipped ${skip} unavailable day(s).`:'.'));
+ m=f.slice(0,7);persist()};
+
+// ---------- qualifications ----------
+function editQ(q){$('qo').value=q.code;$('qc').value=q.code;$('qn').value=q.name;$('qt').value=q.trainer;$('qk').value=q.color;$('qs').textContent=q.code?'Save changes':'Add qualification';$('qc').focus()}
+$('qnew').onclick=()=>editQ({code:'',name:'',trainer:'',color:'#2e75b6'});
+$('qf').onsubmit=e=>{e.preventDefault();const c=$('qc').value.replace(/\s+/g,'').toUpperCase(),o=$('qo').value;
+ const q={code:c,name:$('qn').value.trim(),trainer:$('qt').value.trim(),color:$('qk').value};
+ if(!c){msgT('Qualification code is required.');return}
+ if(c!==o&&S.quals.some(x=>x.code===c)){msgT(`Code ${c} already exists.`);return}
+ const i=S.quals.findIndex(x=>x.code===o);
+ if(i<0)S.quals.push(q);else{S.quals[i]=q;if(o!==c)for(const x of Object.values(S.days))for(const k of ['t','a'])x[k]=(x[k]||[]).map(v=>v===o?c:v)}
+ editQ({code:'',name:'',trainer:'',color:'#2e75b6'});persist()};
+$('clr').onclick=()=>{if(confirm('Remove ALL planned days? Qualifications are kept.')){S.days={};persist()}};
+
+// ---------- calendar-style exports ----------
+function months(){const ks=Object.keys(S.days),a=ks.length?ks[0].slice(0,7):m,b=ks.length?ks[ks.length-1].slice(0,7):a,out=[];
+ let [y,mo]=a.split('-').map(Number);const [y2,m2]=b.split('-').map(Number);
+ while(y<y2||(y==y2&&mo<=m2)){out.push(`${y}-${pad(mo)}`);if(++mo>12){mo=1;y++}}return out}
+function weeks(mm){const [y,mo]=mm.split('-').map(Number),f=new Date(y,mo-1,1),last=new Date(y,mo,0).getDate(),w=[];let row=Array(f.getDay()).fill('');
+ for(let d=1;d<=last;d++){row.push(`${mm}-${pad(d)}`);if(row.length===7){w.push(row);row=[]}}
+ if(row.length){while(row.length<7)row.push('');w.push(row)}return w}
+const mTitle=mm=>new Date(mm+'-01T00:00:00').toLocaleDateString('en',{month:'long',year:'numeric'}).toUpperCase();
+function lines(x){const l=[];if(!x)return l;if(x.off)l.push('NOT AVAILABLE');
+ for(const q of S.quals){if((x.t||[]).includes(q.code))l.push(q.code);if((x.a||[]).includes(q.code))l.push('★ '+q.code+' (assessment)')}
+ if(x.note)l.push(x.note);return l}
+function download(name,type,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
+const q=v=>/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;
+$('xcsv').onclick=()=>{const r=[['BAAO COMMUNITY COLLEGE – TRAINING CALENDAR'],['★ = assessment day'],[]];
+ for(const mm of months()){r.push([mTitle(mm)],DN);for(const wk of weeks(mm))r.push(wk.map(ds=>ds?[String(+ds.slice(8)),...lines(S.days[ds])].join('\n'):''));r.push([])}
+ r.push(['QUALIFICATIONS']);S.quals.forEach(x=>r.push([x.code,x.name,x.trainer]));
+ download('training-calendar.csv','text/csv;charset=utf-8','\uFEFF'+r.map(x=>x.map(q).join(',')).join('\r\n'))};
+$('xxls').onclick=()=>{let o='<html><head><meta charset="utf-8"></head><body><h2>BAAO COMMUNITY COLLEGE – TRAINING CALENDAR</h2>';
+ for(const mm of months()){o+=`<table border="1" style="border-collapse:collapse"><tr><td colspan="7" style="font-size:16pt;font-weight:bold;text-align:center">${esc(mTitle(mm))}</td></tr><tr>`;
+  DN.forEach((n,i)=>o+=`<td style="width:140px;text-align:center;font-weight:bold;${i%6?'':'background:#c00000;color:#ffffff'}">${n}</td>`);o+='</tr>';
+  for(const wk of weeks(mm)){o+='<tr style="height:95px">';wk.forEach((ds,i)=>{if(!ds){o+='<td></td>';return}
+   const x=S.days[ds],bg=x&&x.a&&x.a.length?'#ffff00':x&&x.off?'#d9d9d9':i%6===0?'#f4cccc':'';
+   o+=`<td style="vertical-align:top;${bg?'background:'+bg+';':''}"><b>${+ds.slice(8)}</b>`;
+   if(x&&x.off)o+='<br><b>NOT AVAILABLE</b>';
+   for(const qq of S.quals){if(x&&(x.t||[]).includes(qq.code))o+=`<br><font color="${esc(qq.color)}"><b>${esc(qq.code)}</b></font>`;if(x&&(x.a||[]).includes(qq.code))o+=`<br>★ <font color="${esc(qq.color)}"><b>${esc(qq.code)}</b></font>`}
+   if(x&&x.note)o+=`<br><i>${esc(x.note)}</i>`;o+='</td>'});o+='</tr>'}o+='</table><br>'}
+ o+='<table border="1" style="border-collapse:collapse"><tr><td colspan="3"><b>QUALIFICATIONS</b></td></tr>'+S.quals.map(x=>`<tr><td><font color="${esc(x.color)}"><b>${esc(x.code)}</b></font></td><td>${esc(x.name)}</td><td>${esc(x.trainer)}</td></tr>`).join('')+'</table></body></html>';
+ download('training-calendar.xls','application/vnd.ms-excel;charset=utf-8',o)};
+render();
+</script>
+</body></html>
