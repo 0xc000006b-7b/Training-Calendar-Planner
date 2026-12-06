@@ -27,11 +27,19 @@ td button{padding:1px 7px;font-size:12px}.msg{color:var(--red);font-size:13px;mi
 dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);padding:16px;width:min(440px,94vw)}dialog::backdrop{background:#0008}
 .qr{display:grid;grid-template-columns:1fr auto auto;gap:6px 12px;align-items:center;margin:8px 0}.qr span.n{font-size:13px}.qr small{color:var(--mut);display:block}
 body.ro .edit-only{display:none}
+.pname{font-weight:700;color:var(--acc);margin:0 0 8px;font-size:15px}
+.tabs{position:sticky;bottom:0;display:flex;align-items:flex-end;gap:2px;background:var(--bg);border-top:2px solid var(--line);margin-top:18px;padding:0 0 4px;overflow-x:auto;z-index:5}
+.tab{padding:6px 14px;border:1px solid var(--line);border-top:none;border-radius:0 0 6px 6px;background:var(--card);cursor:pointer;white-space:nowrap;font-size:13px;color:var(--fg)}
+.tab.on{background:var(--bg);font-weight:700;color:var(--acc);border-bottom:3px solid var(--acc)}
+.tab.add{font-weight:700;font-size:15px;padding:4px 12px}.dots{margin-left:6px;padding:0 4px;border-radius:4px}.dots:hover{background:var(--card)}
+.menu{position:fixed;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px;display:flex;flex-direction:column;min-width:150px}
+.menu[hidden]{display:none}.menu button{border:0;background:transparent;text-align:left}.menu button:hover{background:var(--bg)}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 @media print{:root{--bg:#fff;--fg:#1c1c1c;--mut:#666;--line:#999;--card:#f6f6f6;--inp:#fff;color-scheme:light}.noprint,dialog{display:none!important}body{padding:0}.grid>div{min-height:80px}}
 </style></head><body class="ro">
 <h1>Training Calendar Planner</h1>
 <p class="s noprint">BAAO Community College – <span id="hint"></span> <span id="auth"></span></p>
+<div class="pname" id="pname"></div>
 <div class="msg noprint" id="msg"></div>
 
 <div class="bar noprint">
@@ -79,13 +87,18 @@ body.ro .edit-only{display:none}
 <details class="noprint edit-only"><summary>Reset</summary>
 <button id="clr" style="margin-top:8px">Clear the whole plan</button></details>
 
+<div class="tabs noprint" id="tabs"></div>
+<div class="menu noprint" id="tmenu" hidden><button type="button" id="mren">Rename plan</button><button type="button" id="mcpy">Copy plan</button><button type="button" id="mdel">Delete plan</button></div>
+<dialog id="ndlg"><form id="nf"><h3 id="nt" style="margin:0 0 8px"></h3><input id="nv" maxlength="60" required style="width:100%">
+ <div class="bar" style="margin:10px 0 0"><button class="p">OK</button><button type="button" id="ncancel">Cancel</button></div></form></dialog>
+
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getFirestore,doc,onSnapshot,setDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,doc,collection,onSnapshot,setDoc,deleteDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {firebaseConfig} from "./firebase-config.js";
 
-const app=initializeApp(firebaseConfig),db=getFirestore(app),auth=getAuth(app),ref=doc(db,"planner","main");
+const app=initializeApp(firebaseConfig),db=getFirestore(app),auth=getAuth(app);
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const DN=['SUN','MON','TUE','WED','THU','FRI','SAT'];
@@ -94,29 +107,38 @@ const defaults=()=>({quals:[
  {code:'TPS215',name:'Tourism Promotion Services II',trainer:'Manny Owen San Agustin Valencia',color:'#7030a0'},
  {code:'BPP209',name:'Bread and Pastry Production II',trainer:'Zsanelle D. De Guzman',color:'#b45f06'},
  {code:'DRV204',name:'Driving II',trainer:'Rey Anthony Robosa Vibar; Alvin Bolante Ceriola',color:'#38761d'}],days:{}});
-let S=defaults(),user=null,loaded=false;
+
 const pad=n=>String(n).padStart(2,'0'),ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 let m=ymd(new Date()).slice(0,7);
 const msgT=(t,id='msg')=>{$(id).textContent=t;if(t)setTimeout(()=>{if($(id).textContent===t)$(id).textContent=''},5000)};
 
-// ---------- storage ----------
-function tidy(){for(const k of Object.keys(S.days)){const x=S.days[k];x.t=[...new Set(x.t||[])];x.a=[...new Set(x.a||[])];x.off=!!x.off;x.note=(x.note||'').trim();
- if(!x.t.length&&!x.a.length&&!x.off&&!x.note)delete S.days[k]}
- S.days=Object.fromEntries(Object.entries(S.days).sort(([a],[b])=>a<b?-1:1))}
-async function persist(){tidy();render();try{await setDoc(ref,{quals:S.quals,days:S.days})}catch(e){msgT('Could not save: '+(e.code==='permission-denied'?'sign in with the admin account first.':e.message))}}
-onSnapshot(ref,snap=>{loaded=true;if(snap.exists()){const d=snap.data();S={quals:d.quals||[],days:d.days||{}}}else{S=defaults();if(user)persist()}render()},e=>msgT('Cannot read data: '+e.message));
+// ---------- storage (one Firestore document per plan, in the "planner" collection) ----------
+const col=collection(db,"planner");
+const virtual=()=>({id:'main',name:'Plan 1',order:0,...defaults()});
+let plans=[virtual()],S=plans[0],actId=null,user=null,loaded=false,inDb=false;
+try{actId=decodeURIComponent((location.hash.match(/^#p=(.+)$/)||[])[1]||'')||localStorage.getItem('bcc-plan')}catch(e){}
+function tidy(p){for(const k of Object.keys(p.days)){const x=p.days[k];x.t=[...new Set(x.t||[])];x.a=[...new Set(x.a||[])];x.off=!!x.off;x.note=(x.note||'').trim();
+ if(!x.t.length&&!x.a.length&&!x.off&&!x.note)delete p.days[k]}
+ p.days=Object.fromEntries(Object.entries(p.days).sort(([a],[b])=>a<b?-1:1))}
+function pick(){S=plans.find(p=>p.id===actId)||plans[0];actId=S.id;try{localStorage.setItem('bcc-plan',actId);history.replaceState(null,'','#p='+encodeURIComponent(actId))}catch(e){}}
+async function persist(p=S){tidy(p);render();try{await setDoc(doc(db,"planner",p.id),{name:p.name,order:p.order,quals:p.quals,days:p.days})}catch(e){msgT('Could not save: '+(e.code==='permission-denied'?'sign in with an admin account first.':e.message))}}
+onSnapshot(col,snap=>{loaded=true;inDb=!snap.empty;
+ plans=snap.docs.map(d=>{const x=d.data();return{id:d.id,name:x.name||'Plan 1',order:x.order??0,quals:x.quals||[],days:x.days||{}}}).sort((a,b)=>a.order-b.order||a.name.localeCompare(b.name));
+ if(!plans.length){plans=[virtual()];if(user)persist(plans[0])}
+ pick();render()},e=>msgT('Cannot read data: '+e.message));
 
 // ---------- auth ----------
 onAuthStateChanged(auth,u=>{user=u;document.body.classList.toggle('ro',!u);
  $('hint').textContent=u?'click any day to choose which qualifications are held that day.':'view only – sign in to edit.';
  $('auth').innerHTML=u?`Signed in as ${esc(u.email)} · <a href="#" id="so">Sign out</a>`:`<a href="#" id="si">Sign in to edit</a>`;
- if(u){$('so').onclick=e=>{e.preventDefault();signOut(auth)};if(loaded)setDoc(ref,{quals:S.quals,days:S.days},{merge:true}).catch(()=>{})}
+ if(u){$('so').onclick=e=>{e.preventDefault();signOut(auth)};if(loaded&&!inDb)persist(S)}
  else $('si').onclick=e=>{e.preventDefault();$('sdlg').showModal()};render()});
 $('sf').onsubmit=async e=>{e.preventDefault();try{await signInWithEmailAndPassword(auth,$('se').value,$('sp').value);$('sdlg').close();$('sp').value=''}catch(er){msgT('Sign-in failed. Check email and password.','smsg')}};
 $('scancel').onclick=()=>$('sdlg').close();
 
 // ---------- calendar ----------
 function render(){
+ renderTabs();
  const [y,mo]=m.split('-').map(Number),first=new Date(y,mo-1,1),today=ymd(new Date());
  $('title').textContent=first.toLocaleDateString('en',{month:'long',year:'numeric'}).toUpperCase();$('mpick').value=m;
  let h=DN.map((n,i)=>`<div class="h ${i%6?'':'we'}">${n}</div>`).join('');
@@ -144,6 +166,37 @@ $('prev').onclick=()=>shift(-1);$('next').onclick=()=>shift(1);
 function shift(n){const [y,mo]=m.split('-').map(Number),d=new Date(y,mo-1+n,1);m=ymd(d).slice(0,7);render()}
 $('today').onclick=()=>{m=ymd(new Date()).slice(0,7);render()};
 $('mpick').onchange=e=>{if(/^\d{4}-\d{2}$/.test(e.target.value)){m=e.target.value;render()}};
+
+// ---------- plans (Excel-style sheet tabs) ----------
+let nameCb=null;
+function askName(title,val,cb){$('nt').textContent=title;$('nv').value=val;nameCb=cb;$('ndlg').showModal();$('nv').select()}
+$('ncancel').onclick=()=>$('ndlg').close();
+$('nf').onsubmit=e=>{e.preventDefault();const v=$('nv').value.trim();if(!v)return;
+ if(plans.some(p=>p.name.toLowerCase()===v.toLowerCase()&&!(nameCb&&nameCb.keep===p.id))){$('nv').setCustomValidity('A plan with this name already exists.');$('nv').reportValidity();setTimeout(()=>$('nv').setCustomValidity(''),1500);return}
+ $('ndlg').close();nameCb(v)};
+const freeName=b=>{let n=b,i=2;while(plans.some(p=>p.name.toLowerCase()===n.toLowerCase()))n=`${b} ${i++}`;return n};
+function newPlanFrom(name,src,withDays,afterCurrent){
+ const sorted=[...plans].sort((a,b)=>a.order-b.order),i=sorted.findIndex(p=>p.id===S.id),next=sorted[i+1];
+ const order=afterCurrent?(next?(S.order+next.order)/2:S.order+1):(sorted[sorted.length-1].order+1);
+ const p={id:doc(col).id,name,order,quals:JSON.parse(JSON.stringify(src.quals)),days:withDays?JSON.parse(JSON.stringify(src.days)):{}};
+ plans.push(p);actId=p.id;pick();persist(p)}
+function renderTabs(){
+ $('pname').textContent='PLAN: '+S.name.toUpperCase();document.title=S.name+' – Training Calendar Planner';
+ $('tabs').innerHTML=plans.map(p=>`<div class="tab ${p.id===S.id?'on':''}" data-id="${esc(p.id)}">${esc(p.name)}${p.id===S.id&&user?' <span class="dots" title="Plan options">⋯</span>':''}</div>`).join('')+(user?'<button class="tab add" id="tadd" title="New plan">＋</button>':'');
+ $('tabs').querySelectorAll('.tab[data-id]').forEach(t=>{
+  t.onclick=e=>{if(e.target.closest('.dots')){e.stopPropagation();openMenu(t);return}if(t.dataset.id!==S.id){actId=t.dataset.id;pick();render()}};
+  if(user){t.ondblclick=()=>rename();t.oncontextmenu=e=>{e.preventDefault();actId=t.dataset.id;pick();render();openMenu($('tabs').querySelector('.tab.on'))}}});
+ if(user)$('tadd').onclick=()=>askName('New plan name',freeName('Plan '+(plans.length+1)),v=>newPlanFrom(v,S,false,false))}
+function openMenu(el){const r=el.getBoundingClientRect(),mn=$('tmenu');mn.hidden=false;mn.style.left=Math.max(4,Math.min(r.left,innerWidth-170))+'px';mn.style.bottom=(innerHeight-r.top+4)+'px'}
+document.addEventListener('click',e=>{if(!e.target.closest('#tmenu,.dots'))$('tmenu').hidden=true});
+function rename(){$('tmenu').hidden=true;const f=S.id,cb=v=>{S.name=v;persist()};cb.keep=f;askName('Rename plan',S.name,cb)}
+$('mren').onclick=rename;
+$('mcpy').onclick=()=>{$('tmenu').hidden=true;askName('Name for the copy',freeName(S.name+' (copy)'),v=>newPlanFrom(v,S,true,true))};
+$('mdel').onclick=async()=>{$('tmenu').hidden=true;
+ if(plans.length<2){msgT('Keep at least one plan – add another before deleting this one.');return}
+ if(!confirm(`Delete plan "${S.name}"? All its planned days will be removed.`))return;
+ const i=plans.findIndex(p=>p.id===S.id),id=S.id;actId=(plans[i-1]||plans[i+1]).id;
+ try{await deleteDoc(doc(db,"planner",id))}catch(e){msgT('Could not delete: '+(e.code==='permission-denied'?'sign in with an admin account first.':e.message))}};
 
 // ---------- day dialog ----------
 const dlg=$('dlg');let curDay='';
@@ -196,13 +249,14 @@ const mTitle=mm=>new Date(mm+'-01T00:00:00').toLocaleDateString('en',{month:'lon
 function lines(x){const l=[];if(!x)return l;if(x.off)l.push('NOT AVAILABLE');
  for(const q of S.quals){if((x.t||[]).includes(q.code))l.push(q.code);if((x.a||[]).includes(q.code))l.push('★ '+q.code+' (assessment)')}
  if(x.note)l.push(x.note);return l}
+const slug=()=>'training-calendar-'+S.name.replace(/[^\w\-]+/g,'_');
 function download(name,type,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
 const q=v=>/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;
-$('xcsv').onclick=()=>{const r=[['BAAO COMMUNITY COLLEGE – TRAINING CALENDAR'],['★ = assessment day'],[]];
+$('xcsv').onclick=()=>{const r=[['BAAO COMMUNITY COLLEGE – TRAINING CALENDAR'],['PLAN: '+S.name],['★ = assessment day'],[]];
  for(const mm of months()){r.push([mTitle(mm)],DN);for(const wk of weeks(mm))r.push(wk.map(ds=>ds?[String(+ds.slice(8)),...lines(S.days[ds])].join('\n'):''));r.push([])}
  r.push(['QUALIFICATIONS']);S.quals.forEach(x=>r.push([x.code,x.name,x.trainer]));
- download('training-calendar.csv','text/csv;charset=utf-8','\uFEFF'+r.map(x=>x.map(q).join(',')).join('\r\n'))};
-$('xxls').onclick=()=>{let o='<html><head><meta charset="utf-8"></head><body><h2>BAAO COMMUNITY COLLEGE – TRAINING CALENDAR</h2>';
+ download(slug()+'.csv','text/csv;charset=utf-8','\uFEFF'+r.map(x=>x.map(q).join(',')).join('\r\n'))};
+$('xxls').onclick=()=>{let o='<html><head><meta charset="utf-8"></head><body><h2>BAAO COMMUNITY COLLEGE – TRAINING CALENDAR</h2><h3>PLAN: '+esc(S.name)+'</h3>';
  for(const mm of months()){o+=`<table border="1" style="border-collapse:collapse"><tr><td colspan="7" style="font-size:16pt;font-weight:bold;text-align:center">${esc(mTitle(mm))}</td></tr><tr>`;
   DN.forEach((n,i)=>o+=`<td style="width:140px;text-align:center;font-weight:bold;${i%6?'':'background:#c00000;color:#ffffff'}">${n}</td>`);o+='</tr>';
   for(const wk of weeks(mm)){o+='<tr style="height:95px">';wk.forEach((ds,i)=>{if(!ds){o+='<td></td>';return}
@@ -212,7 +266,7 @@ $('xxls').onclick=()=>{let o='<html><head><meta charset="utf-8"></head><body><h2
    for(const qq of S.quals){if(x&&(x.t||[]).includes(qq.code))o+=`<br><font color="${esc(qq.color)}"><b>${esc(qq.code)}</b></font>`;if(x&&(x.a||[]).includes(qq.code))o+=`<br>★ <font color="${esc(qq.color)}"><b>${esc(qq.code)}</b></font>`}
    if(x&&x.note)o+=`<br><i>${esc(x.note)}</i>`;o+='</td>'});o+='</tr>'}o+='</table><br>'}
  o+='<table border="1" style="border-collapse:collapse"><tr><td colspan="3"><b>QUALIFICATIONS</b></td></tr>'+S.quals.map(x=>`<tr><td><font color="${esc(x.color)}"><b>${esc(x.code)}</b></font></td><td>${esc(x.name)}</td><td>${esc(x.trainer)}</td></tr>`).join('')+'</table></body></html>';
- download('training-calendar.xls','application/vnd.ms-excel;charset=utf-8',o)};
+ download(slug()+'.xls','application/vnd.ms-excel;charset=utf-8',o)};
 render();
 </script>
 </body></html>
